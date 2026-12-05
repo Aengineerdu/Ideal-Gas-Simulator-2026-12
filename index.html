@@ -30,6 +30,15 @@ td,th{border-bottom:1px solid #2c3550;padding:6px 8px;text-align:left;font-size:
 .pass{color:#4be08a;font-weight:bold}.fail{color:#ff5a5a;font-weight:bold}
 code{background:#0b0d12;padding:1px 5px;border-radius:3px}
 .graphs canvas{width:100%;display:block;margin-bottom:8px}
+a{color:#ff9a5c;text-decoration:none}a:hover{text-decoration:underline}
+footer.site-footer{margin-top:24px;padding:12px 16px;background:#1b2030;border-top:1px solid #2c3550;color:#9fb0d0;font-size:13px;text-align:center}
+footer.site-footer button.link-btn,button.link-btn{background:none;border:0;color:#ff9a5c;font:inherit;padding:0;cursor:pointer;text-decoration:none}
+button.link-btn:hover{text-decoration:underline}
+.role-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:10px 0}
+@media(max-width:800px){.role-grid{grid-template-columns:1fr}}
+.role-box{background:#12151c;border:1px solid #2c3550;border-radius:6px;padding:12px 14px}
+.role-box h4{margin:0 0 6px;color:#fff}
+.muted{color:#9fb0d0;font-size:13px}
 </style>
 </head>
 <body>
@@ -54,7 +63,7 @@ code{background:#0b0d12;padding:1px 5px;border-radius:3px}
       <li><b>Two wall types:</b> insulated (adiabatic) or conducting (heat exchange with a 300 K environment). Conductance is adjustable, which gives anything from adiabatic to isothermal behaviour.</li>
     <li><b>Piston control:</b> drag the piston, use the slider, or run a preset compress &rarr; hold &rarr; release cycle at adjustable speed.</li>
     </ul>
-    <p><button class="b big" id="startBtn">Start simulation &#9654;</button></p>
+    <p><button class="b big" id="startBtn">Start simulation &#9654;</button> &nbsp; <button class="link-btn" data-jump="credits">Credits &amp; Provenance &rarr;</button></p>
   </div>
   <div class="card">
     <h3>Notes on the model</h3>
@@ -128,14 +137,49 @@ code{background:#0b0d12;padding:1px 5px;border-radius:3px}
 <!-- CREDITS -->
 <div id="credits" class="page">
   <div class="card">
-    <h2>Credits</h2>
-    <p><b>Concept and direction:</b> [Author name - please fill in]</p>
-    <p><b>Implementation:</b> built with AI assistance in Google Antigravity (Claude Sonnet 5.5, via Antigravity).</p>
-    <p><b>Physics references:</b> kinetic theory of gases; hard-disk molecular dynamics; first law of thermodynamics for quasi-static and finite-rate piston processes.</p>
-    <p><b>Licence:</b> [choose a licence, e.g. MIT]. No external libraries are used; everything is plain HTML, CSS and JavaScript.</p>
-    <p style="color:#9fb0d0;font-size:13px">Placeholders in square brackets are to be completed by the project owner.</p>
+    <h2>Credits &amp; AI Provenance</h2>
+    <p>This project separates <b>human authorship and legal ownership</b> from <b>AI tool and model provenance</b>.</p>
+    <div class="role-grid">
+      <div class="role-box">
+        <h4>Human Author &amp; Copyright Holder</h4>
+        <p><b>James E. Mitchell</b> &mdash; <i>Concept, Domain Director</i></p>
+        <p class="muted">Project concept, thermodynamic direction, scope, review, and copyright stewardship.</p>
+      </div>
+      <div class="role-box">
+        <h4>AI Tool &amp; Model Provenance</h4>
+        <p><b>Google Antigravity</b> (<i>Claude Sonnet 5.5</i>)</p>
+        <p class="muted">Physics engine (2-D hard-disk molecular dynamics and continuum ideal-gas model), overall layout, page design, visualization, automated validation suite, and coding.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Open-Source License &amp; Copyright</h3>
+    <p>Released under the <b>MIT License</b> &mdash; &copy; 2026 James E. Mitchell. Source code is hosted on GitHub at <a href="https://github.com/Aengineerdu/Ideal-Gas-Simulator-2026-12" target="_blank" rel="noopener">github.com/Aengineerdu/Ideal-Gas-Simulator-2026-12</a>.</p>
+    <p class="muted">Only the human author appears in the repository <code>LICENSE</code> file: AI systems are tools, not legal persons, and cannot hold copyright or act as legal licensors.</p>
+  </div>
+
+  <div class="card">
+    <h3>Third-Party Open-Source Libraries</h3>
+    <p><b>None.</b> This application has zero external libraries or CDN dependencies; it is built entirely with plain HTML, CSS, and JavaScript using the browser's built-in HTML5 Canvas 2D API.</p>
+  </div>
+
+  <div class="card">
+    <h3>Model Assumptions, Limits &amp; Scientific References</h3>
+    <p>This is an educational and exploratory proof-of-concept simulation of a <b>2-D monatomic ideal gas</b> (&gamma; = 2), using reduced-unit physics scaled to 300 K, 101.3 kPa, and 1.00 L for display. Conducting walls use a stochastic wall-thermalization fraction (&alpha;) as a stepping stone toward realistic finite-heat-capacity wall materials.</p>
+    <p><b>Physics references:</b> kinetic theory of gases; hard-disk molecular dynamics; first law of thermodynamics for quasi-static and finite-rate piston processes. See the <button class="link-btn" data-jump="valid">Validation</button> tab for the governing equations and live automated checks against theory.</p>
+  </div>
+
+  <div class="card">
+    <h3>Contact</h3>
+    <p><b>Email:</b> <a href="mailto:mitcheje@drexel.edu">mitcheje@drexel.edu</a><br>
+    <b>GitHub:</b> <a href="https://github.com/Aengineerdu/Ideal-Gas-Simulator-2026-12" target="_blank" rel="noopener">https://github.com/Aengineerdu/Ideal-Gas-Simulator-2026-12</a></p>
   </div>
 </div>
+
+<footer class="site-footer">
+  Concept &amp; Domain Direction: <b>James E. Mitchell</b> &middot; Physics, Design &amp; Code: Google Antigravity (Claude Sonnet 5.5) &middot; Code: <a href="https://github.com/Aengineerdu/Ideal-Gas-Simulator-2026-12" target="_blank" rel="noopener">MIT License on GitHub</a> &middot; <button class="link-btn" data-jump="credits">Credits &amp; Provenance</button>
+</footer>
 
 <script>
 'use strict';
@@ -275,6 +319,7 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>showPage(b.data
 function showPage(p){document.querySelectorAll('.page').forEach(e=>e.classList.toggle('active',e.id===p));
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.p===p));}
 $('startBtn').onclick=()=>showPage('sim');
+document.querySelectorAll('[data-jump]').forEach(b=>b.onclick=()=>showPage(b.dataset.jump));
 function setSeg(a,b,first){$(a).classList.toggle('on',first);$(b).classList.toggle('on',!first);}
 $('mPart').onclick=()=>{gas.setMode('particles');setSeg('mPart','mCont',true);};
 $('mCont').onclick=()=>{gas.setMode('continuum');setSeg('mPart','mCont',false);};
