@@ -21,6 +21,13 @@ canvas{background:#0b0d12;border-radius:6px;max-width:100%}
 .controls{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px;margin-top:8px}
 .controls label{font-size:13px;display:flex;flex-direction:column;gap:2px}
 .controls .full{grid-column:1/3}
+.setup-box{grid-column:1/3;background:#1b2030;border:1px solid #2c3550;border-radius:6px;padding:10px 12px;display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;margin-bottom:4px}
+.setup-box select,.setup-box input[type=number]{background:#0b0d12;color:#dde3ee;border:1px solid #435388;border-radius:4px;padding:4px 6px;font-size:13px}
+.setup-box input[type=number]{width:86px;text-align:right}
+.num-row{display:flex;align-items:center;gap:6px}
+.num-row input[type=range]{flex:1;min-width:80px}
+.const-bar{grid-column:1/3;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;font-size:12px;color:#9fb0d0;background:#12151c;padding:5px 8px;border-radius:4px;border:1px solid #252e45}
+.const-bar b{color:#dde3ee}
 button.b{background:#2c3a62;color:#fff;border:1px solid #435388;border-radius:5px;padding:6px 12px;cursor:pointer;margin:2px}
 button.b:hover{background:#3a4c80}
 button.big{background:#d9622b;border-color:#ff8a3d;font-size:17px;padding:10px 24px}
@@ -57,17 +64,19 @@ button.link-btn:hover{text-decoration:underline}
   <div class="card">
     <h2>Compress it. Release it. Watch temperature and pressure together.</h2>
     <p>A cylinder of gas is closed by a piston you control. When you push the piston down, you do work on the gas. In an <b>insulated</b> cylinder that work has nowhere to go, so the gas <b>heats up</b> and its <b>pressure rises faster than volume alone would suggest</b>. When you release the piston, the gas cools again.</p>
-  <p>The cylinder itself shows both quantities at once: <b>colour = temperature</b> (blue cold &rarr; red hot), <b>brightness = pressure</b>, with live numbers printed inside. Graphs of T(t), P(t), V(t) and a P&ndash;V diagram sit alongside.</p>
+    <p>The cylinder itself shows both quantities at once: <b>colour = temperature</b> (blue cold &rarr; red hot), <b>brightness = pressure</b>, with live numbers printed inside. Graphs of T(t), P(t), V(t) and a P&ndash;V diagram sit alongside.</p>
     <ul>
-      <li><b>Two models:</b> a particle gas (hard disks colliding with the walls and a moving piston), and a continuum ideal-gas model (<code>PV = NkT</code>, no particles). Switch between them at any time.</li>
-      <li><b>Two wall types:</b> insulated (adiabatic) or conducting (heat exchange with a 300 K environment). Conductance is adjustable, which gives anything from adiabatic to isothermal behaviour.</li>
-    <li><b>Piston control:</b> drag the piston, use the slider, or run a preset compress &rarr; hold &rarr; release cycle at adjustable speed.</li>
+      <li><b>Five selectable gases:</b> Helium (He), Argon (Ar), Nitrogen (N<sub>2</sub>), Methane (CH<sub>4</sub>), and Carbon Dioxide (CO<sub>2</sub>), each with its real molar mass <i>M</i> and heat-capacity ratio &gamma;.</li>
+      <li><b>Adjustable amount &amp; cylinder size:</b> vary <i>n</i> (0.001&ndash;10 mol) and full expanded volume <i>V</i><sub>max</sub> (0.05&ndash;100 L) via logarithmic sliders or typed numeric inputs, with <i>R</i> = 8.3145 L&middot;kPa/(mol&middot;K) displayed live.</li>
+      <li><b>Two models:</b> a particle gas (hard disks with internal degrees of freedom colliding with the walls and moving piston), and a continuum ideal-gas model (<code>PV = nRT</code>, no particles). Switch between them at any time.</li>
+      <li><b>Two wall types:</b> insulated (adiabatic) or conducting (heat exchange with the wall temperature <i>T</i><sub>0</sub>). Conductance is adjustable, which gives anything from adiabatic to isothermal behaviour.</li>
+      <li><b>Piston control:</b> drag the piston, use the slider, or run a preset compress &rarr; hold &rarr; release cycle at adjustable speed.</li>
     </ul>
     <p><button class="b big" id="startBtn">Start simulation &#9654;</button> &nbsp; <button class="link-btn" data-jump="credits">Credits &amp; Provenance &rarr;</button></p>
   </div>
   <div class="card">
     <h3>Notes on the model</h3>
-    <p>The gas is a 2-D monatomic gas (two degrees of freedom), so its heat-capacity ratio is &gamma; = 2: adiabatic compression follows <code>T&middot;V = const</code> and <code>P&middot;V&sup2; = const</code>. Values are shown in familiar units (K, kPa, L) by scaling the initial state to 300 K, 101.3 kPa, 1.00 L. The scaling is a presentation choice; the physics is done in reduced units. Real wall materials (finite heat capacity and conductivity) are planned as a future extension; the conductance control is the hook for that.</p>
+    <p>Each gas uses its real 3-D heat-capacity ratio &gamma; (e.g., &gamma; = 1.67 for He and Ar, 1.40 for N<sub>2</sub>, 1.31 for CH<sub>4</sub>, 1.29 for CO<sub>2</sub>) and molar mass <i>M</i>. Adiabatic compression follows <code>T&middot;V^(&gamma;-1) = const</code> and <code>P&middot;V^&gamma; = const</code>. In particle mode, molecules move in a 2-D cross-section of the cylinder with speeds proportional to <code>&radic;(T/M)</code> while exchanging energy with an internal/out-of-plane degree-of-freedom reservoir so both models agree quantitatively. Real wall materials (finite heat capacity and conductivity) are planned as a future extension; the conductance control is the hook for that.</p>
   </div>
 </div>
 
@@ -77,6 +86,39 @@ button.link-btn:hover{text-decoration:underline}
   <div>
     <canvas id="cyl" width="560" height="580"></canvas>
     <div class="controls">
+      <div class="setup-box">
+        <label>Gas species:
+          <select id="gasSel">
+            <option value="He">Helium (He) &mdash; monatomic</option>
+            <option value="Ar">Argon (Ar) &mdash; monatomic</option>
+            <option value="N2" selected>Nitrogen (N&#8322;) &mdash; diatomic</option>
+            <option value="CH4">Methane (CH&#8324;) &mdash; polyatomic</option>
+            <option value="CO2">Carbon Dioxide (CO&#8322;) &mdash; polyatomic</option>
+          </select>
+        </label>
+        <label>Initial / wall T&#8320; (K):
+          <div class="num-row">
+            <input type="range" id="t0Sl" min="100" max="600" step="5" value="300">
+            <input type="number" id="t0Num" min="100" max="600" step="1" value="300">
+          </div>
+        </label>
+        <label>Amount of gas <i>n</i> (mol):
+          <div class="num-row">
+            <input type="range" id="nSl" min="-3" max="1" step="0.01" value="-1.3915">
+            <input type="number" id="nNum" min="0.001" max="10" step="any" value="0.0406">
+          </div>
+        </label>
+        <label>Expanded volume <i>V</i><sub>max</sub> (L):
+          <div class="num-row">
+            <input type="range" id="vmaxSl" min="-1.301" max="2" step="0.01" value="0">
+            <input type="number" id="vmaxNum" min="0.05" max="100" step="any" value="1.00">
+          </div>
+        </label>
+        <div class="const-bar">
+          <span><b>R</b> = 8.3145 L&middot;kPa/(mol&middot;K) [= J/(mol&middot;K)]</span>
+          <span id="gasProps">M = 28.01 g/mol &middot; &gamma; = 1.40 &middot; f = 5.0</span>
+        </div>
+      </div>
       <div class="full seg">Model:
         <button class="b on" id="mPart">Particles</button><button class="b" id="mCont">Continuum</button>
         &nbsp; Walls:
@@ -118,18 +160,18 @@ button.link-btn:hover{text-decoration:underline}
 <div id="valid" class="page">
   <div class="card">
     <h2>Validation against theory</h2>
-    <p>These tests run the simulation headlessly (200 particles, hard disks, fixed time step) and compare the results with textbook thermodynamics for a 2-D monatomic gas (&gamma; = 2). Tolerances allow for finite-size effects (hard-disk excluded area), statistical noise, and finite piston speed.</p>
+    <p>These tests run the simulation headlessly (200 macro-particles, hard disks with internal degrees of freedom, fixed time step) and compare the results with textbook 3-D ideal-gas thermodynamics across monatomic (He, &gamma; = 1.67), diatomic (N<sub>2</sub>, &gamma; = 1.40), and polyatomic (CO<sub>2</sub>, &gamma; = 1.29) gases. Tolerances allow for finite-size excluded-area effects, statistical noise, and finite piston speed.</p>
     <button class="b big" id="runVal">Run all tests</button> <span id="valProg"></span>
     <table id="valTable" style="margin-top:12px"><thead><tr><th>Test</th><th>Theory</th><th>Measured</th><th>Error</th><th>Tolerance</th><th>Result</th></tr></thead><tbody></tbody></table>
   </div>
   <div class="card">
     <h3>Equations used</h3>
     <ul>
-      <li>Ideal gas: <code>P&middot;A = N&middot;k&middot;T</code> (A = area in 2-D); internal energy <code>U = N&middot;k&middot;T</code>.</li>
-      <li>Adiabatic: <code>T&middot;A^(&gamma;-1) = const</code>, <code>P&middot;A^&gamma; = const</code>, &gamma; = 2.</li>
-      <li>Isothermal: <code>T = const</code>, <code>P·A = const</code>.</li>
-      <li>First law (insulated): <code>&Delta;U = W = -&int;P dA</code>.</li>
-      <li>Wall heat exchange: wall collisions re-thermalise a fraction &alpha; of molecules to the wall temperature; the continuum equivalent is <code>dT/dt = &alpha;&middot;&nu;&middot;(T_wall - T)</code>, with &nu; = v&#772;&middot;L/(&pi;&middot;A) the wall-collision rate per molecule.</li>
+      <li>Ideal gas: <code>P&middot;V = n&middot;R&middot;T</code>, with <code>R = 8.3145 L&middot;kPa/(mol&middot;K)</code>; internal energy <code>U = (f/2)&middot;n&middot;R&middot;T = n&middot;C_v&middot;T</code> where <code>f = 2/(&gamma;-1)</code>.</li>
+      <li>Adiabatic: <code>T&middot;V^(&gamma;-1) = const</code>, <code>P&middot;V^&gamma; = const</code> (&gamma; = 1.67 He/Ar, 1.40 N<sub>2</sub>, 1.31 CH<sub>4</sub>, 1.29 CO<sub>2</sub>).</li>
+      <li>Isothermal: <code>T = const</code>, <code>P&middot;V = n&middot;R&middot;T = const</code>.</li>
+      <li>First law (insulated): <code>&Delta;U = W = -&int;P dV</code>.</li>
+      <li>Wall heat exchange: wall collisions re-thermalise a fraction &alpha; of molecules (both translational and internal modes) to <code>T_wall</code>; the continuum equivalent is <code>dT/dt = &alpha;&middot;&nu;&middot;(T_wall - T)</code>, with &nu; = v&#772;&middot;L/(&pi;&middot;A) and v&#772; &prop; &radic;(T/M).</li>
     </ul>
   </div>
 </div>
@@ -166,7 +208,7 @@ button.link-btn:hover{text-decoration:underline}
 
   <div class="card">
     <h3>Model Assumptions, Limits &amp; Scientific References</h3>
-    <p>This is an educational and exploratory proof-of-concept simulation of a <b>2-D monatomic ideal gas</b> (&gamma; = 2), using reduced-unit physics scaled to 300 K, 101.3 kPa, and 1.00 L for display. Conducting walls use a stochastic wall-thermalization fraction (&alpha;) as a stepping stone toward realistic finite-heat-capacity wall materials.</p>
+    <p>This is an educational and exploratory proof-of-concept simulation of five ideal gases (He, Ar, N<sub>2</sub>, CH<sub>4</sub>, CO<sub>2</sub>) with real 3-D heat-capacity ratios (&gamma;) and molar masses, adjustable gas amount <i>n</i>, and adjustable expanded cylinder volume <i>V</i><sub>max</sub>. Conducting walls use a stochastic wall-thermalization fraction (&alpha;) as a stepping stone toward realistic finite-heat-capacity wall materials.</p>
     <p><b>Physics references:</b> kinetic theory of gases; hard-disk molecular dynamics; first law of thermodynamics for quasi-static and finite-rate piston processes. See the <button class="link-btn" data-jump="valid">Validation</button> tab for the governing equations and live automated checks against theory.</p>
   </div>
 
