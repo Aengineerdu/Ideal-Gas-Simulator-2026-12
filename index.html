@@ -46,6 +46,19 @@ button.link-btn:hover{text-decoration:underline}
 .role-box{background:#12151c;border:1px solid #2c3550;border-radius:6px;padding:12px 14px}
 .role-box h4{margin:0 0 6px;color:#fff}
 .muted{color:#9fb0d0;font-size:13px}
+body.light-page{background:#ffffff;color:#1a202c}
+body.light-page .card{background:#ffffff;border:1px solid #d5dde8;color:#1a202c;box-shadow:0 1px 3px rgba(15,23,42,0.05)}
+body.light-page .role-box{background:#f8fafc;border:1px solid #d5dde8}
+body.light-page .role-box h4{color:#0f172a}
+body.light-page .muted{color:#475569}
+body.light-page code{background:#f1f5f9;color:#0f172a;border:1px solid #e2e8f0}
+body.light-page td,body.light-page th{border-bottom:1px solid #d5dde8}
+body.light-page th{color:#0f172a}
+body.light-page a,body.light-page button.link-btn{color:#c2410c}
+body.light-page .pass{color:#15803d}
+body.light-page .fail{color:#dc2626}
+body.light-page footer.site-footer{background:#f8fafc;border-top:1px solid #d5dde8;color:#475569}
+body.light-page footer.site-footer b{color:#0f172a}
 </style>
 </head>
 <body>
@@ -473,7 +486,8 @@ function resetAll(){
 /* ================= UI wiring ================= */
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>showPage(b.dataset.p));
 function showPage(p){document.querySelectorAll('.page').forEach(e=>e.classList.toggle('active',e.id===p));
-  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.p===p));}
+  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.p===p));
+  document.body.classList.toggle('light-page',p==='valid'||p==='credits');}
 $('startBtn').onclick=()=>showPage('sim');
 document.querySelectorAll('[data-jump]').forEach(b=>b.onclick=()=>showPage(b.dataset.jump));
 function setSeg(a,b,first){$(a).classList.toggle('on',first);$(b).classList.toggle('on',!first);}
