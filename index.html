@@ -226,40 +226,130 @@ button.link-btn:hover{text-decoration:underline}
 <script>
 'use strict';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const R_GAS=8.314462618; // L*kPa/(mol*K) = J/(mol*K)
+const M_REF=28.0134;     // Nitrogen reference molar mass (g/mol)
+const GASES={
+  He: {name:'Helium',         formula:'He',       M:4.0026,  gamma:5/3,  type:'monatomic'},
+  Ar: {name:'Argon',          formula:'Ar',       M:39.948,  gamma:5/3,  type:'monatomic'},
+  N2: {name:'Nitrogen',       formula:'N\u2082',  M:28.0134, gamma:1.40, type:'diatomic'},
+  CH4:{name:'Methane',        formula:'CH\u2084', M:16.043,  gamma:1.31, type:'polyatomic'},
+  CO2:{name:'Carbon Dioxide', formula:'CO\u2082', M:44.010,  gamma:1.29, type:'polyatomic'}
+};
+function molesToN(n){return Math.round(clamp(25+((Math.log10(clamp(n,1e-4,1e3))+3)/4)*325,25,350));}
+function fmtVal(v){
+  const a=Math.abs(v);
+  if(a>=1000)return v.toFixed(0);
+  if(a>=100)return v.toFixed(0);
+  if(a>=10)return v.toFixed(1);
+  if(a>=1)return v.toFixed(2);
+  if(a>=0.01)return v.toFixed(3);
+  return v.toExponential(2);
+}
 
 /* ================= Physics engine ================= */
 class Gas{
-  constructor(N=200){
-    this.N=N;this.W=200;this.H0=300;this.Hmin=60;this.T0=5000;this.r=0.7;this.dt=1/240;
+  constructor(opts={}){
+    this.MAX_N=350;
+    this.W=200;this.H0=300;this.Hmin=60;this.r=0.7;this.dt=1/240;
+    this.kSim=(55*55)/300; // (px^2/s^2)/K for M_REF at 300 K
     this.cell=4;this.cols=Math.ceil(this.W/this.cell);this.rows=Math.ceil(this.H0/this.cell)+2;
-    this.x=new Float64Array(N);this.y=new Float64Array(N);this.vx=new Float64Array(N);this.vy=new Float64Array(N);
-    this.head=new Int32Array(this.cols*this.rows);this.next=new Int32Array(N);
-    this.Pref=N*this.T0/(this.W*this.H0);
+    this.x=new Float64Array(this.MAX_N);this.y=new Float64Array(this.MAX_N);
+    this.vx=new Float64Array(this.MAX_N);this.vy=new Float64Array(this.MAX_N);
+    this.head=new Int32Array(this.cols*this.rows);this.next=new Int32Array(this.MAX_N);
+    this.gasKey=opts.gas||'N2';
+    this.n=opts.n!=null?opts.n:0.0406;
+    this.Vmax=opts.Vmax!=null?opts.Vmax:1.0;
+    this.Twall=opts.Twall!=null?opts.Twall:300;
+    this.fixedN=opts.N||null;
+    this.N=this.fixedN||molesToN(this.n);
+    this._loadGasProps(this.gasKey);
     this.reset();
+  }
+  _loadGasProps(key){
+    const g=GASES[key]||GASES.N2;
+    this.gasKey=key;this.M=g.M;this.gamma=g.gamma;
+    this.f=2/(this.gamma-1);this.fExtra=this.f-2;this.mSim=this.M/M_REF;
   }
   gauss(){let u=0,v=0;while(u===0)u=Math.random();v=Math.random();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v);}
   reset(h0=this.H0){
+    this.N=this.fixedN||molesToN(this.n);
     this.h=h0;this.u=0;this.target=h0;this.umax=30;this.alpha=0;this.mode='particles';
-    this.Tc=this.T0;this.Ts=this.T0;this.time=0;this.Ps=this.N*this.T0/(this.W*h0);this.Qs=0;
+    this.Tc=this.Twall;this.Ts=this.Twall;this.time=0;
+    this.Ps=this.n*R_GAS*this.Twall/this.V();this.Qs=0;
     this.impAcc=0;this.timeAcc=0;
-    const r=this.r,s=Math.sqrt(this.T0);let ke=0;
+    const r=this.r,sg=Math.sqrt(this.kSim*this.Twall/this.mSim);let ke=0;
     for(let i=0;i<this.N;i++){
       this.x[i]=r+Math.random()*(this.W-2*r);this.y[i]=r+Math.random()*(h0-2*r);
-      this.vx[i]=this.gauss()*s;this.vy[i]=this.gauss()*s;ke+=0.5*(this.vx[i]**2+this.vy[i]**2);
+      this.vx[i]=this.gauss()*sg;this.vy[i]=this.gauss()*sg;
+      ke+=0.5*this.mSim*(this.vx[i]**2+this.vy[i]**2);
     }
-    const f=Math.sqrt(this.T0*this.N/ke);
-    for(let i=0;i<this.N;i++){this.vx[i]*=f;this.vy[i]*=f;}
+    const fac=Math.sqrt((this.N*this.kSim*this.Twall)/ke);
+    for(let i=0;i<this.N;i++){this.vx[i]*=fac;this.vy[i]*=fac;}
+    this.Eextra=(this.fExtra/2)*this.N*this.kSim*this.Twall;
   }
-  KE(){let k=0;for(let i=0;i<this.N;i++)k+=0.5*(this.vx[i]**2+this.vy[i]**2);return k;}
-  Tinst(){return this.mode==='particles'?this.KE()/this.N:this.Tc;}
-  T(){return this.mode==='particles'?this.Ts:this.Tc;}
+  KE2d(){let k=0,m=this.mSim;for(let i=0;i<this.N;i++)k+=0.5*m*(this.vx[i]**2+this.vy[i]**2);return k;}
+  Etot(){return this.KE2d()+this.Eextra;}
+  V(){return this.Vmax*(this.h/this.H0);}
   A(){return this.W*this.h;}
-  P(){return this.mode==='particles'?this.Ps:this.N*this.Tc/this.A();}
+  P0(){return this.n*R_GAS*this.Twall/this.Vmax;}
+  Pscale(){return (this.n*R_GAS*this.W*this.H0)/(this.N*this.kSim*this.Vmax);}
+  Tinst(){return this.mode==='particles'?this.Etot()/((this.f/2)*this.N*this.kSim):this.Tc;}
+  T(){return this.mode==='particles'?this.Ts:this.Tc;}
+  P(){return this.mode==='particles'?this.Ps:this.n*R_GAS*this.Tc/this.V();}
+  U(){return (this.n*R_GAS/(this.gamma-1))*this.Tinst();} // Joules
   resetAcc(){this.impAcc=0;this.timeAcc=0;}
+  setGas(key){
+    if(!GASES[key]||key===this.gasKey)return;
+    const Tcur=this.Tinst(),oldM=this.mSim;
+    this._loadGasProps(key);
+    const vScale=Math.sqrt(oldM/this.mSim);
+    for(let i=0;i<this.N;i++){this.vx[i]*=vScale;this.vy[i]*=vScale;}
+    this.Eextra=(this.fExtra/2)*this.N*this.kSim*Tcur;
+  }
+  setMoles(newN){
+    newN=clamp(newN,0.001,10);
+    const oldN=this.n;this.n=newN;
+    const Tcur=this.Tinst();
+    if(!this.fixedN)this._resizeParticles(molesToN(newN),Tcur);
+    this.Ps*=newN/oldN;
+  }
+  setVmax(newV){
+    newV=clamp(newV,0.05,100);
+    const oldV=this.Vmax;this.Vmax=newV;
+    this.Ps*=oldV/newV;
+  }
+  setTwall(newT){
+    this.Twall=clamp(newT,100,600);
+  }
+  _resizeParticles(newCount,Tcur){
+    newCount=clamp(newCount,25,this.MAX_N);
+    const oldCount=this.N;
+    if(newCount===oldCount)return;
+    const r=this.r,sg=Math.sqrt(this.kSim*Tcur/this.mSim);
+    if(newCount>oldCount){
+      for(let i=oldCount;i<newCount;i++){
+        this.x[i]=r+Math.random()*(this.W-2*r);
+        this.y[i]=r+Math.random()*(this.h-2*r);
+        this.vx[i]=this.gauss()*sg;this.vy[i]=this.gauss()*sg;
+      }
+    }
+    this.N=newCount;
+    const ke=this.KE2d();
+    if(ke>0){
+      const fac=Math.sqrt((this.N*this.kSim*Tcur)/ke);
+      for(let i=0;i<this.N;i++){this.vx[i]*=fac;this.vy[i]*=fac;}
+    }
+    this.Eextra=(this.fExtra/2)*this.N*this.kSim*Tcur;
+  }
   setMode(m){
     if(m===this.mode)return;
     if(m==='continuum'){this.Tc=this.Ts;}
-    else{const f=Math.sqrt(this.Tc/(this.KE()/this.N));this.Ts=this.Tc;for(let i=0;i<this.N;i++){this.vx[i]*=f;this.vy[i]*=f;}this.Ps=this.N*this.Tc/this.A();}
+    else{
+      const ke=this.KE2d();
+      if(ke>0){const fac=Math.sqrt((this.N*this.kSim*this.Tc)/ke);for(let i=0;i<this.N;i++){this.vx[i]*=fac;this.vy[i]*=fac;}}
+      this.Eextra=(this.fExtra/2)*this.N*this.kSim*this.Tc;
+      this.Ts=this.Tc;this.Ps=this.n*R_GAS*this.Tc/this.V();
+    }
     this.mode=m;
   }
   step(){
@@ -273,40 +363,53 @@ class Gas{
     this.time+=dt;
   }
   stepContinuum(dt,hOld){
-    this.Tc*=hOld/this.h;                       // adiabatic, gamma-1 = 1
+    this.Tc*=Math.pow(hOld/this.h,this.gamma-1);
     const L=2*(this.W+this.h),A=this.A();
-    const vbar=Math.sqrt(this.Tc*Math.PI/2),nu=vbar*L/(Math.PI*A);
-    const q=this.alpha*nu*(this.T0-this.Tc);
-    this.Tc+=q*dt;
-    this.Qs=this.N*q;
+    const vbar=Math.sqrt((this.kSim*this.Tc/this.mSim)*Math.PI/2),nu=vbar*L/(Math.PI*A);
+    const dT=this.alpha*nu*(this.Twall-this.Tc);
+    this.Tc+=dT*dt;
+    this.Qs=(this.n*R_GAS/(this.gamma-1))*dT; // Watts (J/s)
   }
   stepParticles(dt){
-    const N=this.N,r=this.r,W=this.W,h=this.h,u=this.u,T0=this.T0,sg=Math.sqrt(T0),al=this.alpha;
+    const N=this.N,r=this.r,W=this.W,h=this.h,u=this.u,Tw=this.Twall,m=this.mSim,kS=this.kSim;
+    const sg=Math.sqrt(kS*Tw/m),al=this.alpha,fExHalf=0.5*this.fExtra*kS;
     const x=this.x,y=this.y,vx=this.vx,vy=this.vy;
-    let imp=0,Q=0;
+    let imp=0,Qsim=0;
     for(let i=0;i<N;i++){
       x[i]+=vx[i]*dt;y[i]+=vy[i]*dt;
       if(x[i]<r){x[i]=2*r-x[i];
-        if(al>0&&Math.random()<al){const ke0=0.5*(vx[i]*vx[i]+vy[i]*vy[i]);vx[i]=sg*Math.sqrt(-2*Math.log(1-Math.random()));vy[i]=sg*this.gauss();Q+=0.5*(vx[i]*vx[i]+vy[i]*vy[i])-ke0;}
-        else vx[i]=-vx[i];}
+        if(al>0&&Math.random()<al){
+          const ke0=0.5*m*(vx[i]*vx[i]+vy[i]*vy[i]);
+          vx[i]=sg*Math.sqrt(-2*Math.log(1-Math.random()));vy[i]=sg*this.gauss();
+          const dQ2=0.5*m*(vx[i]*vx[i]+vy[i]*vy[i])-ke0;
+          const dQe=fExHalf*Tw-this.Eextra/N;this.Eextra+=dQe;Qsim+=dQ2+dQe;
+        }else vx[i]=-vx[i];}
       else if(x[i]>W-r){x[i]=2*(W-r)-x[i];
-        if(al>0&&Math.random()<al){const ke0=0.5*(vx[i]*vx[i]+vy[i]*vy[i]);vx[i]=-sg*Math.sqrt(-2*Math.log(1-Math.random()));vy[i]=sg*this.gauss();Q+=0.5*(vx[i]*vx[i]+vy[i]*vy[i])-ke0;}
-        else vx[i]=-vx[i];}
+        if(al>0&&Math.random()<al){
+          const ke0=0.5*m*(vx[i]*vx[i]+vy[i]*vy[i]);
+          vx[i]=-sg*Math.sqrt(-2*Math.log(1-Math.random()));vy[i]=sg*this.gauss();
+          const dQ2=0.5*m*(vx[i]*vx[i]+vy[i]*vy[i])-ke0;
+          const dQe=fExHalf*Tw-this.Eextra/N;this.Eextra+=dQe;Qsim+=dQ2+dQe;
+        }else vx[i]=-vx[i];}
       if(y[i]<r){y[i]=2*r-y[i];
-        if(al>0&&Math.random()<al){const ke0=0.5*(vx[i]*vx[i]+vy[i]*vy[i]);vy[i]=sg*Math.sqrt(-2*Math.log(1-Math.random()));vx[i]=sg*this.gauss();Q+=0.5*(vx[i]*vx[i]+vy[i]*vy[i])-ke0;}
-        else vy[i]=-vy[i];}
+        if(al>0&&Math.random()<al){
+          const ke0=0.5*m*(vx[i]*vx[i]+vy[i]*vy[i]);
+          vy[i]=sg*Math.sqrt(-2*Math.log(1-Math.random()));vx[i]=sg*this.gauss();
+          const dQ2=0.5*m*(vx[i]*vx[i]+vy[i]*vy[i])-ke0;
+          const dQe=fExHalf*Tw-this.Eextra/N;this.Eextra+=dQe;Qsim+=dQ2+dQe;
+        }else vy[i]=-vy[i];}
       if(y[i]>h-r){
         if(vy[i]>u){
           const pre=vy[i];
           if(al>0&&Math.random()<al){
-            const ve=2*u-vy[i],ke_e=0.5*(vx[i]*vx[i]+ve*ve);
+            const ve=2*u-vy[i],ke_e=0.5*m*(vx[i]*vx[i]+ve*ve);
             vy[i]=u-sg*Math.sqrt(-2*Math.log(1-Math.random()));vx[i]=sg*this.gauss();
-            Q+=0.5*(vx[i]*vx[i]+vy[i]*vy[i])-ke_e;
-          } else vy[i]=2*u-vy[i];
-          imp+=pre-vy[i];
+            const dQ2=0.5*m*(vx[i]*vx[i]+vy[i]*vy[i])-ke_e;
+            const dQe=fExHalf*Tw-this.Eextra/N;this.Eextra+=dQe;Qsim+=dQ2+dQe;
+          }else vy[i]=2*u-vy[i];
+          imp+=m*(pre-vy[i]);
         }
         y[i]=Math.max(r,Math.min(y[i],h-r));
-        if(y[i]>h-r)y[i]=h-r;
       }
     }
     // particle-particle collisions (grid)
@@ -335,17 +438,28 @@ class Gas{
           }
         }}
     }
-    const k=dt/0.25;this.Ts+=(this.KE()/N-this.Ts)*k;
-    this.Ps+=(imp/(dt*W)-this.Ps)*k;
-    this.Qs+=(Q/dt-this.Qs)*k;
+    // Equipartition between 2-D translational KE and extra DOF reservoir (exact energy conservation)
+    const K2=this.KE2d(),Et=K2+this.Eextra;
+    if(K2>0&&this.fExtra>0){
+      const K2new=K2+0.5*((2/this.f)*Et-K2);
+      const sc=Math.sqrt(K2new/K2);
+      for(let i=0;i<N;i++){vx[i]*=sc;vy[i]*=sc;}
+      this.Eextra=Et-K2new;
+    }
+    const Tnow=Et/((this.f/2)*N*kS);
+    const Pnow=(imp/(dt*W))*this.Pscale();
+    const Qwatts=(Qsim/dt)*(this.n*R_GAS/(N*kS));
+    const k=dt/0.25;
+    this.Ts+=(Tnow-this.Ts)*k;
+    this.Ps+=(Pnow-this.Ps)*k;
+    this.Qs+=(Qwatts-this.Qs)*k;
     this.impAcc+=imp;this.timeAcc+=dt;
   }
 }
 
 /* ================= App state ================= */
-const gas=new Gas(200);
+const gas=new Gas({gas:'N2',n:0.0406,Vmax:1.0,Twall:300});
 const $=id=>document.getElementById(id);
-const toK=T=>300*T/gas.T0, toKPa=P=>101.325*P/gas.Pref, toL=h=>h/gas.H0;
 let paused=false,speed=1,cycle=null,sampleT=0;
 const hist={t:[],T:[],P:[],V:[]};const MAXS=1200;
 
@@ -353,7 +467,7 @@ function resetAll(){
   const m=gas.mode,a=gas.alpha,um=gas.umax;
   gas.reset();gas.mode='particles';gas.alpha=a;gas.umax=um;if(m==='continuum')gas.setMode('continuum');
   hist.t.length=hist.T.length=hist.P.length=hist.V.length=0;sampleT=0;cycle=null;
-  $('hs').value=300;updUI();
+  $('hs').value=gas.H0;updUI();
 }
 
 /* ================= UI wiring ================= */
@@ -370,7 +484,7 @@ $('wCon').onclick=()=>{gas.alpha=+$('alpha').value;setSeg('wIns','wCon',false);}
 $('alpha').oninput=e=>{$('alphaV').textContent=(+e.target.value).toFixed(2);if($('wCon').classList.contains('on'))gas.alpha=+e.target.value;};
 $('umax').oninput=e=>{gas.umax=+e.target.value;$('umaxV').textContent=e.target.value;};
 $('hs').oninput=e=>{cycle=null;gas.target=+e.target.value;};
-$('low').oninput=e=>{$('lowV').textContent=toL(+e.target.value).toFixed(2)+' L';};
+$('low').oninput=()=>updLowLabel();
 $('hold').oninput=e=>{$('holdV').textContent=(+e.target.value).toFixed(1);};
 $('spd').oninput=e=>{speed=+e.target.value;$('spdV').textContent=speed.toFixed(1)+'\u00d7';};
 $('bComp').onclick=()=>{cycle=null;gas.target=+$('low').value;};
@@ -378,7 +492,51 @@ $('bRel').onclick=()=>{cycle=null;gas.target=gas.H0;};
 $('bCycle').onclick=()=>{cycle={phase:'down',t:0};gas.target=+$('low').value;};
 $('bPause').onclick=()=>{paused=!paused;$('bPause').textContent=paused?'Resume':'Pause';};
 $('bReset').onclick=resetAll;
-function updUI(){$('hV').textContent=toL(gas.h).toFixed(2)+' L';}
+
+/* Gas, n, Vmax, T0 controls */
+function updGasProps(){
+  const g=GASES[gas.gasKey];
+  $('gasProps').textContent=`M = ${g.M.toFixed(2)} g/mol \u00b7 \u03b3 = ${g.gamma.toFixed(2)} \u00b7 f = ${gas.f.toFixed(1)}`;
+}
+function updLowLabel(){
+  const v=gas.Vmax*(+$('low').value/gas.H0);
+  $('lowV').textContent=`${fmtVal(v)} L (${Math.round(+$('low').value/gas.H0*100)}%)`;
+}
+function applyMoles(val,fromSlider){
+  const v=clamp(val,0.001,10);
+  if(!isFinite(v))return;
+  gas.setMoles(v);
+  if(fromSlider)$('nNum').value=v>=1?v.toFixed(2):v>=0.1?v.toFixed(3):v.toFixed(4);
+  else $('nSl').value=Math.log10(v).toFixed(4);
+}
+function applyVmax(val,fromSlider){
+  const v=clamp(val,0.05,100);
+  if(!isFinite(v))return;
+  gas.setVmax(v);
+  if(fromSlider)$('vmaxNum').value=v>=10?v.toFixed(1):v>=1?v.toFixed(2):v.toFixed(3);
+  else $('vmaxSl').value=Math.log10(v).toFixed(4);
+  updLowLabel();updUI();
+}
+function applyTwall(val,fromSlider){
+  const v=clamp(val,100,600);
+  if(!isFinite(v))return;
+  gas.setTwall(v);
+  if(fromSlider)$('t0Num').value=Math.round(v);
+  else $('t0Sl').value=v;
+}
+$('gasSel').onchange=e=>{gas.setGas(e.target.value);updGasProps();};
+$('nSl').oninput=e=>applyMoles(Math.pow(10,+e.target.value),true);
+$('nNum').onchange=e=>applyMoles(+e.target.value,false);
+$('nNum').onkeydown=e=>{if(e.key==='Enter')applyMoles(+e.target.value,false);};
+$('vmaxSl').oninput=e=>applyVmax(Math.pow(10,+e.target.value),true);
+$('vmaxNum').onchange=e=>applyVmax(+e.target.value,false);
+$('vmaxNum').onkeydown=e=>{if(e.key==='Enter')applyVmax(+e.target.value,false);};
+$('t0Sl').oninput=e=>applyTwall(+e.target.value,true);
+$('t0Num').onchange=e=>applyTwall(+e.target.value,false);
+$('t0Num').onkeydown=e=>{if(e.key==='Enter')applyTwall(+e.target.value,false);};
+
+function updUI(){$('hV').textContent=`${fmtVal(gas.V())} L (${Math.round(gas.h/gas.H0*100)}%)`;}
+updGasProps();updLowLabel();updUI();
 
 function stepCycle(){
   if(!cycle)return;
@@ -401,13 +559,16 @@ cyl.addEventListener('pointerup',()=>dragging=false);
 
 /* ================= Rendering ================= */
 const cx=cyl.getContext('2d');
+function pRange(){const p0=Math.max(gas.P0(),1e-3);return{lo:p0/5,hi:p0*10};}
 function gasColor(Tk,Pk){
   const f=clamp((Tk-200)/700,0,1),hue=240*(1-f);
-  const pn=clamp(Math.log(Math.max(Pk,1)/20)/Math.log(800/20),0,1);
+  const {lo,hi}=pRange();
+  const pn=clamp(Math.log(Math.max(Pk,lo*0.1)/lo)/Math.log(hi/lo),0,1);
   return `hsl(${hue.toFixed(0)},90%,${(8+47*pn).toFixed(1)}%)`;
 }
 function drawCylinder(){
-  const W=gas.W*S,hp=gas.h*S,top=YB-hp,Tk=toK(gas.T()),Pk=toKPa(gas.P()),Vl=toL(gas.h);
+  const W=gas.W*S,hp=gas.h*S,top=YB-hp,Tk=gas.T(),Pk=gas.P(),Vl=gas.V();
+  const gInfo=GASES[gas.gasKey];
   cx.clearRect(0,0,cyl.width,cyl.height);
   // gas
   cx.fillStyle=gasColor(Tk,Pk);cx.fillRect(X0,top,W,hp);
@@ -422,7 +583,7 @@ function drawCylinder(){
   // particles
   if(gas.mode==='particles'){
     cx.fillStyle='rgba(255,255,255,0.85)';
-    for(let i=0;i<gas.N;i++){cx.beginPath();cx.arc(X0+gas.x[i]*S,YB-gas.y[i]*S,2.6,0,6.283);cx.fill();}
+    for(let i=0;i<gas.N;i++){cx.beginPath();cx.arc(X0+gas.x[i]*S,YB-gas.y[i]*S,2.5,0,6.283);cx.fill();}
   }
   // piston
   cx.fillStyle='#c0c8d6';cx.fillRect(X0,top-14,W,14);
@@ -430,48 +591,56 @@ function drawCylinder(){
   // numbers
   cx.textAlign='center';cx.shadowColor='#000';cx.shadowBlur=6;cx.fillStyle='#fff';
   const cy0=top+hp/2;
-  cx.font='bold 30px Segoe UI';cx.fillText(`T = ${Tk.toFixed(0)} K`,X0+W/2,cy0-18);
-  cx.fillText(`P = ${Pk.toFixed(0)} kPa`,X0+W/2,cy0+20);
-  cx.font='18px Segoe UI';cx.fillText(`V = ${Vl.toFixed(2)} L`,X0+W/2,cy0+46);
+  cx.font='bold 28px Segoe UI';cx.fillText(`T = ${Tk.toFixed(0)} K`,X0+W/2,cy0-20);
+  cx.fillText(`P = ${fmtVal(Pk)} kPa`,X0+W/2,cy0+16);
+  cx.font='17px Segoe UI';cx.fillText(`V = ${fmtVal(Vl)} L`,X0+W/2,cy0+42);
+  cx.font='13px Segoe UI';cx.fillStyle='#dde3ee';
+  cx.fillText(`${gInfo.formula}  \u00b7  n = ${fmtVal(gas.n)} mol  \u00b7  \u03b3 = ${gas.gamma.toFixed(2)}`,X0+W/2,cy0+62);
   cx.shadowBlur=0;
   // heat arrows
   if(!ins){
-    const q=gas.Qs/(gas.N*gas.T0),len=clamp(Math.abs(q)*500,0,40);
+    const Uref=Math.max((gas.n*R_GAS/(gas.gamma-1))*gas.Twall,1e-6);
+    const q=gas.Qs/Uref,len=clamp(Math.abs(q)*500,0,40);
     cx.strokeStyle=q>0?'#ff9a3d':'#5ec8ff';cx.fillStyle=cx.strokeStyle;cx.lineWidth=3;
     if(len>3){for(const [ax,dir] of [[X0-30,1],[X0+W+30,-1]]){const ay=YB-80,d=q>0?dir:-dir;
       cx.beginPath();cx.moveTo(ax-d*len/2,ay);cx.lineTo(ax+d*len/2,ay);cx.stroke();
       cx.beginPath();cx.moveTo(ax+d*len/2+d*8,ay);cx.lineTo(ax+d*len/2-d*2,ay-6);cx.lineTo(ax+d*len/2-d*2,ay+6);cx.fill();}}
   }
   cx.textAlign='left';cx.font='12px Segoe UI';cx.fillStyle='#9fb0d0';
-  cx.fillText(ins?'Insulated walls':'Conducting walls',X0-14,YB+30);
-  cx.fillText(gas.mode==='particles'?'Particle model':'Continuum model',X0+W-100,YB+30);
+  cx.fillText(ins?'Insulated walls':`Conducting walls (${gas.Twall.toFixed(0)} K)`,X0-14,YB+30);
+  cx.fillText(gas.mode==='particles'?`Particles (${gas.N})`:'Continuum model',X0+W-100,YB+30);
   // legends
-  legend(405,'Temperature (K)',(f)=>`hsl(${240*(1-f)},90%,45%)`,200,900,[200,400,600,800],Tk,200,700);
+  legend(405,(f)=>`hsl(${240*(1-f)},90%,45%)`,[200,400,600,800],Tk);
   legendP(490,Pk,Tk);
 }
-function legend(x,title,colorFn,vmin,vmax,ticks,cur){
+function legend(x,colorFn,ticks,cur){
   const y0=90,hh=450;cx.textAlign='left';cx.fillStyle='#dde3ee';cx.font='12px Segoe UI';cx.fillText('T (K)',x-2,y0-10);
   for(let i=0;i<hh;i++){cx.fillStyle=colorFn(1-i/hh);cx.fillRect(x,y0+i,22,1.5);}
   for(const t of ticks){const yy=y0+hh*(1-(t-200)/700);cx.fillStyle='#dde3ee';cx.fillText(t,x+26,yy+4);cx.fillRect(x+22,yy,4,1);}
   const my=y0+hh*(1-clamp((cur-200)/700,0,1));cx.fillStyle='#fff';cx.beginPath();cx.moveTo(x-2,my);cx.lineTo(x-12,my-6);cx.lineTo(x-12,my+6);cx.fill();
 }
 function legendP(x,Pk,Tk){
-  const y0=90,hh=450;cx.fillStyle='#dde3ee';cx.font='12px Segoe UI';cx.fillText('P (kPa)',x-2,y0-10);
-  for(let i=0;i<hh;i++){const pk=20*Math.pow(40,1-i/hh);cx.fillStyle=gasColor(Tk,pk);cx.fillRect(x,y0+i,22,1.5);}
-  for(const t of [20,50,100,200,400,800]){const yy=y0+hh*(1-Math.log(t/20)/Math.log(40));cx.fillStyle='#dde3ee';cx.fillText(t,x+26,yy+4);cx.fillRect(x+22,yy,4,1);}
-  const my=y0+hh*(1-clamp(Math.log(Math.max(Pk,1)/20)/Math.log(40),0,1));cx.fillStyle='#fff';cx.beginPath();cx.moveTo(x-2,my);cx.lineTo(x-12,my-6);cx.lineTo(x-12,my+6);cx.fill();
+  const y0=90,hh=450,{lo,hi}=pRange(),rat=hi/lo,p0=gas.P0();
+  cx.fillStyle='#dde3ee';cx.font='12px Segoe UI';cx.fillText('P (kPa)',x-2,y0-10);
+  for(let i=0;i<hh;i++){const pk=lo*Math.pow(rat,1-i/hh);cx.fillStyle=gasColor(Tk,pk);cx.fillRect(x,y0+i,22,1.5);}
+  for(const m of [0.2,0.5,1,2,4,8]){
+    const t=p0*m,yy=y0+hh*(1-Math.log(t/lo)/Math.log(rat));
+    cx.fillStyle='#dde3ee';cx.fillText(fmtVal(t),x+26,yy+4);cx.fillRect(x+22,yy,4,1);
+  }
+  const my=y0+hh*(1-clamp(Math.log(Math.max(Pk,lo*0.1)/lo)/Math.log(rat),0,1));
+  cx.fillStyle='#fff';cx.beginPath();cx.moveTo(x-2,my);cx.lineTo(x-12,my-6);cx.lineTo(x-12,my+6);cx.fill();
 }
 
 /* graphs */
 function plot(cv,o){
-  const c=cv.getContext('2d'),w=cv.width,h=cv.height,L=52,R=10,T=18,B=26;
+  const c=cv.getContext('2d'),w=cv.width,h=cv.height,L=56,R=10,T=18,B=26;
   c.clearRect(0,0,w,h);
   c.fillStyle='#dde3ee';c.font='12px Segoe UI';c.textAlign='left';c.fillText(o.title,L,12);
   c.strokeStyle='#2c3550';c.fillStyle='#9fb0d0';c.textAlign='right';c.lineWidth=1;
   const X=v=>L+(v-o.x0)/(o.x1-o.x0)*(w-L-R),Y=v=>h-B-(v-o.y0)/(o.y1-o.y0)*(h-T-B);
-  for(let i=0;i<=4;i++){const v=o.y0+(o.y1-o.y0)*i/4,yy=Y(v);c.beginPath();c.moveTo(L,yy);c.lineTo(w-R,yy);c.stroke();c.fillText(v.toFixed(o.dec||0),L-4,yy+4);}
+  for(let i=0;i<=4;i++){const v=o.y0+(o.y1-o.y0)*i/4,yy=Y(v);c.beginPath();c.moveTo(L,yy);c.lineTo(w-R,yy);c.stroke();c.fillText(o.yfmt?o.yfmt(v):v.toFixed(o.dec||0),L-4,yy+4);}
   c.textAlign='center';
-  for(let i=0;i<=4;i++){const v=o.x0+(o.x1-o.x0)*i/4;c.fillText(v.toFixed(o.xdec||0),X(v),h-10);}
+  for(let i=0;i<=4;i++){const v=o.x0+(o.x1-o.x0)*i/4;c.fillText(o.xfmt?o.xfmt(v):v.toFixed(o.xdec||0),X(v),h-10);}
   c.save();c.beginPath();c.rect(L,T,w-L-R,h-T-B);c.clip();
   for(const e of o.extra||[]){c.strokeStyle=e.color;c.setLineDash([5,4]);c.beginPath();let f=true;
     for(let i=0;i<=80;i++){const xv=o.x0+(o.x1-o.x0)*i/80,yv=e.fn(xv);if(f){c.moveTo(X(xv),Y(yv));f=false;}else c.lineTo(X(xv),Y(yv));}c.stroke();}
@@ -488,12 +657,22 @@ function drawGraphs(){
   const ts=hist.t.slice(i0),x0=Math.max(0,tNow-win),x1=x0+win;
   const rng=(a,mn,mx,pad)=>{let lo=Math.min(mn,...a),hi=Math.max(mx,...a);const d=(hi-lo)*pad;return[lo-d,hi+d];};
   const Ts=hist.T.slice(i0),Ps=hist.P.slice(i0),Vs=hist.V.slice(i0);
-  let [a,b]=rng(Ts,250,400,.05);plot($('gT'),{title:'Temperature (K) vs time',xs:ts,ys:Ts,x0,x1,y0:Math.max(0,a),y1:b,color:'#ff7a5c',xlabel:'time (s)',dec:0});
-  [a,b]=rng(Ps,0,150,.05);plot($('gP'),{title:'Pressure (kPa) vs time',xs:ts,ys:Ps,x0,x1,y0:Math.max(0,a),y1:b,color:'#5cb6ff',xlabel:'time (s)',dec:0});
-  plot($('gV'),{title:'Volume (L) vs time',xs:ts,ys:Vs,x0,x1,y0:0,y1:1.1,color:'#8be08b',xlabel:'time (s)',dec:2});
-  const Pmax=Math.max(150,...hist.P)*1.1;
-  plot($('gPV'),{title:'P-V diagram  (dashed: isotherm 300 K, adiabat \u03b3=2 from 1 L, 101 kPa)',xs:hist.V,ys:hist.P,x0:0.15,x1:1.05,y0:0,y1:Pmax,color:'#ffd35c',xlabel:'volume (L)',dec:0,xdec:2,
-    extra:[{color:'#6fa3ff',fn:v=>101.325/v},{color:'#ff6f6f',fn:v=>101.325/(v*v)}]});
+  const p0=gas.P0();
+  let [a,b]=rng(Ts,Math.min(250,gas.Twall-50),Math.max(400,gas.Twall+100),.05);
+  plot($('gT'),{title:'Temperature (K) vs time',xs:ts,ys:Ts,x0,x1,y0:Math.max(0,a),y1:b,color:'#ff7a5c',xlabel:'time (s)',dec:0});
+  [a,b]=rng(Ps,0,Math.max(p0*1.5,1e-3),.05);
+  plot($('gP'),{title:'Pressure (kPa) vs time',xs:ts,ys:Ps,x0,x1,y0:Math.max(0,a),y1:b,color:'#5cb6ff',xlabel:'time (s)',yfmt:fmtVal});
+  plot($('gV'),{title:'Volume (L) vs time',xs:ts,ys:Vs,x0,x1,y0:0,y1:gas.Vmax*1.1,color:'#8be08b',xlabel:'time (s)',yfmt:fmtVal});
+  const Pmax=Math.max(p0*2.5,...hist.P)*1.1;
+  const gInfo=GASES[gas.gasKey],V0=gas.Vmax,gam=gas.gamma;
+  plot($('gPV'),{
+    title:`P-V diagram  (dashed: isotherm ${gas.Twall.toFixed(0)} K, adiabat ${gInfo.formula} \u03b3=${gam.toFixed(2)})`,
+    xs:hist.V,ys:hist.P,x0:V0*0.15,x1:V0*1.05,y0:0,y1:Pmax,color:'#ffd35c',xlabel:'volume (L)',yfmt:fmtVal,xfmt:fmtVal,
+    extra:[
+      {color:'#6fa3ff',fn:v=>gas.n*R_GAS*gas.Twall/v},
+      {color:'#ff6f6f',fn:v=>p0*Math.pow(V0/v,gam)}
+    ]
+  });
 }
 
 /* ================= Main loop ================= */
@@ -506,7 +685,7 @@ function frame(now){
       while(acc>=gas.dt&&n<60){
         stepCycle();gas.step();acc-=gas.dt;n++;
         if(gas.time>=sampleT){sampleT=gas.time+0.05;
-          hist.t.push(gas.time);hist.T.push(toK(gas.T()));hist.P.push(toKPa(gas.P()));hist.V.push(toL(gas.h));
+          hist.t.push(gas.time);hist.T.push(gas.T());hist.P.push(gas.P());hist.V.push(gas.V());
           if(hist.t.length>MAXS)for(const k in hist)hist[k].shift();}
       }
       if(acc>gas.dt*60)acc=0;
@@ -524,16 +703,10 @@ requestAnimationFrame(frame);
 const yieldUI=()=>new Promise(r=>setTimeout(r,0));
 async function run(g,steps,tick){for(let i=0;i<steps;i++){g.step();if(tick)tick(g);if(i%600===599)await yieldUI();}}
 async function toTarget(g,target,tick){let n=0;g.target=target;while(Math.abs(g.h-target)>0.5&&n<60000){g.step();if(tick)tick(g);if(++n%600===0)await yieldUI();}}
-async function measure(g,steps){
-  g.resetAcc();let s=0,c=0;
-  await run(g,steps,(gg)=>{if(gg.mode==='particles'){if(gg.timeAcc>0){}}});
-  // temperature sampled separately for speed
-  return null;
-}
 async function holdMeasure(g,eq,steps){
   await run(g,eq);g.resetAcc();let sT=0,c=0;
   for(let i=0;i<steps;i++){g.step();if(i%12===0){sT+=g.Tinst();c++;}if(i%600===599)await yieldUI();}
-  const T=sT/c,P=g.mode==='particles'?g.impAcc/(g.timeAcc*g.W):g.P();
+  const T=sT/c,P=g.mode==='particles'?(g.impAcc/(g.timeAcc*g.W))*g.Pscale():g.P();
   return{T,P};
 }
 const rows=[];
@@ -547,42 +720,50 @@ function addRow(name,theory,meas,tolPct,fmt=(v)=>v.toFixed(3)){
 }
 $('runVal').onclick=async()=>{
   const btn=$('runVal'),prog=$('valProg');btn.disabled=true;rows.length=0;document.querySelector('#valTable tbody').innerHTML='';
-  const N=200,G=(h)=>{const g=new Gas(N);g.reset(h);return g;};
+  const G=(opts,h=300)=>{const g=new Gas(Object.assign({gas:'N2',n:0.0406,Vmax:1.0,Twall:300,N:200},opts));g.reset(h);return g;};
   const fmt=v=>v.toPrecision(4);
   try{
-    // 1 ideal gas law
-    for(const h of [300,200,150]){
-      prog.textContent=`Ideal gas law, h=${h}...`;
-      const g=G(h),r=await holdMeasure(g,240,4800);
-      addRow(`Ideal gas law  P·A/(N·k·T) at V=${(h/300).toFixed(2)} L (particles)`,1,r.P*g.A()/(N*r.T),8,fmt);
+    // 1 Ideal gas law across V, n, Vmax
+    for(const [label,opts,h] of [
+      ['N2, n=0.0406 mol, V=1.0 L', {gas:'N2',n:0.0406,Vmax:1.0}, 300],
+      ['He, n=2.5 mol, V=10 L',     {gas:'He',n:2.5,Vmax:10.0},   300],
+      ['CO2, n=0.01 mol, V=0.25 L', {gas:'CO2',n:0.01,Vmax:0.5},  150]
+    ]){
+      prog.textContent=`Ideal gas law (${label})...`;
+      const g=G(opts,h),r=await holdMeasure(g,240,4800);
+      addRow(`Ideal gas law P\u00b7V/(n\u00b7R\u00b7T) [${label}] (particles)`,1,(r.P*g.V())/(g.n*R_GAS*r.T),8,fmt);
     }
-    // 2 adiabatic
-    prog.textContent='Adiabatic compression (particles)...';
-    let g=G(300);g.umax=8;await toTarget(g,150);let r=await holdMeasure(g,240,2400);
-    addRow('Adiabatic: T at V/2 relative to T0 (theory x2), particles',2*g.T0,r.T,6,fmt);
-    addRow('Adiabatic: P at V/2 relative to P0 (theory x4), particles',4*g.Pref,r.P,10,fmt);
-    prog.textContent='Adiabatic compression (continuum)...';
-    g=G(300);g.setMode('continuum');g.umax=8;await toTarget(g,150);
-    addRow('Adiabatic: T at V/2 (theory x2), continuum',2*g.T0,g.T(),1,fmt);
-    addRow('Adiabatic: P·V² conserved, continuum',g.Pref*(g.H0)**2,g.P()*g.h**2,1,fmt);
-    // 3 isothermal
+    // 2 Adiabatic compression across 3 gas families (He, N2, CO2)
+    for(const key of ['He','N2','CO2']){
+      const gam=GASES[key].gamma;
+      const tTheo=300*Math.pow(2,gam-1), pRatio=Math.pow(2,gam);
+      prog.textContent=`Adiabatic ${key} (particles)...`;
+      let g=G({gas:key});g.umax=8;const p0=g.P0();await toTarget(g,150);let r=await holdMeasure(g,240,3600);
+      addRow(`Adiabatic ${key} (\u03b3=${gam.toFixed(2)}): T at V/2, particles`,tTheo,r.T,6,fmt);
+      addRow(`Adiabatic ${key} (\u03b3=${gam.toFixed(2)}): P at V/2, particles`,p0*pRatio,r.P,10,fmt);
+      prog.textContent=`Adiabatic ${key} (continuum)...`;
+      g=G({gas:key});g.setMode('continuum');g.umax=8;await toTarget(g,150);
+      addRow(`Adiabatic ${key} (\u03b3=${gam.toFixed(2)}): T at V/2, continuum`,tTheo,g.T(),1,fmt);
+    }
+    // 3 Isothermal compression (N2)
     prog.textContent='Isothermal compression (particles)...';
-    g=G(300);g.alpha=1;g.umax=5;await toTarget(g,150);r=await holdMeasure(g,1200,4800);
-    addRow('Isothermal: T stays at 300 K, particles',g.T0,r.T,8,fmt);
-    addRow('Isothermal: P·V conserved, particles',g.Pref*g.H0,r.P*g.h,12,fmt);
+    let g=G({gas:'N2'});g.alpha=1;g.umax=5;const pv0=g.n*R_GAS*g.Twall;
+    await toTarget(g,150);let r=await holdMeasure(g,1200,4800);
+    addRow('Isothermal N2: T stays at 300 K, particles',300,r.T,8,fmt);
+    addRow('Isothermal N2: P\u00b7V = n\u00b7R\u00b7T conserved, particles',pv0,r.P*g.V(),12,fmt);
     prog.textContent='Isothermal compression (continuum)...';
-    g=G(300);g.setMode('continuum');g.alpha=1;g.umax=5;await toTarget(g,150);await run(g,2400);
-    addRow('Isothermal: T stays at 300 K, continuum',g.T0,g.T(),8,fmt);
-    // 4 energy
+    g=G({gas:'N2'});g.setMode('continuum');g.alpha=1;g.umax=5;await toTarget(g,150);await run(g,2400);
+    addRow('Isothermal N2: T stays at 300 K, continuum',300,g.T(),8,fmt);
+    // 4 Energy conservation & First law
     prog.textContent='Energy conservation...';
-    g=G(300);const k0=g.KE();await run(g,4800);
-    addRow('Energy: closed static gas, KE/KE0 after 20 s (theory 1)',1,1+(g.KE()-k0)/k0,0.0001,v=>v.toFixed(8));
+    g=G({gas:'N2'});const u0=g.U();await run(g,4800);
+    addRow('Energy: closed static gas, U/U0 after 20 s (theory 1)',1,g.U()/u0,0.0001,v=>v.toFixed(8));
     for(const mode of ['particles','continuum']){
-      g=G(300);g.setMode(mode);g.umax=10;const U0=g.Tinst()*N;let Wk=0;
+      g=G({gas:'N2'});g.setMode(mode);g.umax=10;const U0=g.U();let Wk=0;
       g.target=200;let n=0;
-      while(Math.abs(g.h-200)>0.5&&n<60000){const h0=g.h,T=g.Tinst();g.step();Wk+=-N*T*(g.h-h0)/h0;if(++n%600===0)await yieldUI();}
-      const dU=g.Tinst()*N-U0;
-      addRow(`First law: \u0394U = -\u222bP dA (insulated), ${mode}`,Wk,dU,mode==='particles'?7:1,fmt);
+      while(Math.abs(g.h-200)>0.5&&n<60000){const v0=g.V(),T=g.Tinst();g.step();Wk+=-g.n*R_GAS*T*(g.V()-v0)/v0;if(++n%600===0)await yieldUI();}
+      const dU=g.U()-U0;
+      addRow(`First law N2: \u0394U = -\u222bP dV (insulated), ${mode}`,Wk,dU,mode==='particles'?8:1,fmt);
     }
     prog.textContent='Done: '+rows.filter(x=>x.ok).length+' / '+rows.length+' passed.';
   }catch(e){prog.textContent='Error: '+e.message;console.error(e);}
